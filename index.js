@@ -458,22 +458,38 @@ function statAll (fs, stat, cwd, ignore, entries, sort) {
 
     if (!inside(root, path.resolve(cwd, next))) return callback(new Error(next + ' is not a valid path')) // do not pack outside cwd
 
-    stat.call(fs, nextAbs, function (err, stat) {
-      // ignore errors if the files were deleted while buffering
-      if (err) return callback(entries.indexOf(next) === -1 && err.code === 'ENOENT' ? null : err)
+    fs.realpath(root, function (err, realRoot) {
+      if (err) return callback(err)
 
-      if (!stat.isDirectory()) return callback(null, next, stat)
+      const parent = nextAbs === root ? root : path.dirname(nextAbs)
 
-      fs.readdir(nextAbs, function (err, files) {
+      fs.realpath(parent, function (err, realParent) {
         if (err) return callback(err)
+        if (!inside(realRoot, realParent)) return callback(new Error(next + ' is not a valid path'))
 
-        if (sort) files.sort()
+        stat.call(fs, nextAbs, function (err, stat) {
+          // ignore errors if the files were deleted while buffering
+          if (err) return callback(entries.indexOf(next) === -1 && err.code === 'ENOENT' ? null : err)
 
-        for (let i = 0; i < files.length; i++) {
-          if (!ignore(path.join(cwd, next, files[i]))) queue.push(path.join(next, files[i]))
-        }
+          if (!stat.isDirectory()) return callback(null, next, stat)
 
-        callback(null, next, stat)
+          fs.realpath(nextAbs, function (err, realNext) {
+            if (err) return callback(err)
+            if (!inside(realRoot, realNext)) return callback(new Error(next + ' is not a valid path'))
+
+            fs.readdir(nextAbs, function (err, files) {
+              if (err) return callback(err)
+
+              if (sort) files.sort()
+
+              for (let i = 0; i < files.length; i++) {
+                if (!ignore(path.join(cwd, next, files[i]))) queue.push(path.join(next, files[i]))
+              }
+
+              callback(null, next, stat)
+            })
+          })
+        })
       })
     })
   }
