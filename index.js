@@ -202,8 +202,8 @@ exports.extract = function extract (cwd, opts) {
 
         switch (header.type) {
           case 'file': return onfile()
-          case 'link': return onlink()
-          case 'symlink': return onsymlink()
+          case 'link': stream.resume(); return onlink()
+          case 'symlink': stream.resume(); return onsymlink()
         }
 
         if (strict) return next(new Error('unsupported type for ' + name + ' (' + header.type + ')'))
