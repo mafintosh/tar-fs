@@ -410,7 +410,7 @@ function validPath (name, dotdot) {
 
   let seen = false
 
-  for (const part of name.split(/[/\\]/)) {
+  for (const part of name.split('/')) { // win32 names are already normalized, and a backslash is a plain filename char on posix
     if (part === '..') {
       if (seen || dotdot !== DOTDOT_LEADING) return false
     } else if (part !== '' && part !== '.') {

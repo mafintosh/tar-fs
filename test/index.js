@@ -511,6 +511,39 @@ test('strip does not allow symlinks to escape', function (t) {
     })
 })
 
+test('backslash is not a path separator in symlinks', function (t) {
+  if (win32) {
+    t.plan(1)
+    t.ok(true)
+    return
+  }
+
+  t.plan(2)
+
+  const out = path.join(__dirname, 'fixtures', 'symlink-chain', 'out')
+  const secret = path.join(__dirname, 'fixtures', 'symlink-chain', 'secret.txt')
+
+  rimraf.sync(path.dirname(out))
+  fs.mkdirSync(out, { recursive: true })
+  fs.writeFileSync(secret, 'secret')
+
+  const s = tarStream.pack()
+  s.entry({ name: '.\\.', type: 'symlink', linkname: '.' }, function () { // '.\\.' is a single filename on posix
+    s.entry({ name: 'esc', type: 'symlink', linkname: '.\\./../secret.txt' }, function () {
+      s.finalize()
+    })
+  })
+
+  s.pipe(tar.extract(out))
+    .on('error', function (err) {
+      t.ok(/is not a valid symlink/i.test(err.message))
+      t.absent(fs.existsSync(path.join(out, 'esc')), 'can not read outside file')
+    })
+    .on('finish', function () {
+      t.fail('should not extract')
+    })
+})
+
 test('symlink can not escape through another symlink', function (t) {
   if (win32) {
     t.plan(1)
