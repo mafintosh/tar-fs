@@ -884,3 +884,51 @@ test('out of range modes do not throw', function (t) {
     return header
   }
 })
+
+test('pack entries cannot traverse a symlink outside cwd', function (t) {
+  if (win32) { // no symlink support on win32 currently. TODO: test if this can be enabled somehow
+    t.plan(1)
+    t.ok(true)
+    return
+  }
+
+  t.plan(3)
+
+  const base = path.join(__dirname, 'fixtures', 'pack-entries-symlink')
+  const work = path.join(base, 'work')
+  const outside = path.join(base, 'outside')
+
+  rimraf.sync(base)
+  fs.mkdirSync(work, { recursive: true })
+  fs.mkdirSync(outside, { recursive: true })
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret')
+  fs.writeFileSync(path.join(work, 'ok.txt'), 'inside-ok')
+  fs.symlinkSync(outside, path.join(work, 'link'))
+
+  const cases = ['link/secret.txt', 'link/']
+  loop()
+
+  function loop () {
+    if (!cases.length) return control()
+    const entry = cases.shift()
+    tar.pack(work, { entries: [entry] })
+      .on('error', function (err) {
+        t.ok(/is not a valid path/i.test(err.message), entry)
+        loop()
+      })
+      .on('end', function () {
+        t.fail(entry + ' should not pack outside cwd')
+        loop()
+      })
+      .resume()
+  }
+
+  function control () {
+    const chunks = []
+    tar.pack(work, { entries: ['ok.txt'] })
+      .on('data', function (chunk) { chunks.push(chunk) })
+      .on('end', function () {
+        t.ok(Buffer.concat(chunks).includes(Buffer.from('inside-ok')), 'inside entry packs')
+      })
+  }
+})
