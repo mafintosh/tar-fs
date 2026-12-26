@@ -5,6 +5,7 @@ const tarStream = require('tar-stream')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
+const { PassThrough } = require('stream')
 
 const win32 = os.platform() === 'win32'
 
@@ -884,3 +885,86 @@ test('out of range modes do not throw', function (t) {
     return header
   }
 })
+
+test('body-bearing symlink entries do not deadlock extraction', function (t) {
+  if (win32) { // no symlink support on win32 currently. TODO: test if this can be enabled somehow
+    t.plan(1)
+    t.ok(true)
+    return
+  }
+
+  t.plan(2)
+  t.timeout(1000)
+
+  const out = path.join(__dirname, 'fixtures', 'symlink-body', 'out')
+
+  rimraf.sync(path.dirname(out))
+
+  const src = new PassThrough()
+  src.end(rawSymlinkWithBody(16384))
+
+  src.pipe(tar.extract(out))
+    .on('error', function (err) {
+      t.fail(err.message)
+    })
+    .on('finish', function () {
+      t.is(fs.readFileSync(path.join(out, 'after.txt'), 'utf-8'), 'HELLO\n')
+      t.is(fs.readlinkSync(path.join(out, 'l')), 'target')
+    })
+})
+
+test('symlink bodies below the backpressure threshold still extract', function (t) {
+  if (win32) { // no symlink support on win32 currently. TODO: test if this can be enabled somehow
+    t.plan(1)
+    t.ok(true)
+    return
+  }
+
+  t.plan(2)
+  t.timeout(1000)
+
+  const out = path.join(__dirname, 'fixtures', 'symlink-body', 'small-out')
+
+  rimraf.sync(path.dirname(out))
+
+  const src = new PassThrough()
+  src.end(rawSymlinkWithBody(16383))
+
+  src.pipe(tar.extract(out))
+    .on('finish', function () {
+      t.is(fs.readFileSync(path.join(out, 'after.txt'), 'utf-8'), 'HELLO\n')
+      t.is(fs.readlinkSync(path.join(out, 'l')), 'target')
+    })
+})
+
+function rawHeader (name, typeflag, size, linkname) {
+  const h = Buffer.alloc(512)
+  Buffer.from(name).copy(h, 0, 0, 100)
+  Buffer.from('0000644\0').copy(h, 100)
+  Buffer.from('0000000\0').copy(h, 108)
+  Buffer.from('0000000\0').copy(h, 116)
+  Buffer.from(size.toString(8).padStart(11, '0') + '\0').copy(h, 124)
+  Buffer.from('00000000000\0').copy(h, 136)
+  h.fill(32, 148, 156)
+  h[156] = typeflag
+  if (linkname) Buffer.from(linkname).copy(h, 157, 0, 100)
+  h.write('ustar\0', 257, 'binary')
+  h.write('00', 263, 'binary')
+  let sum = 0
+  for (let i = 0; i < 512; i++) sum += h[i]
+  Buffer.from(sum.toString(8).padStart(6, '0') + '\0 ').copy(h, 148)
+  return h
+}
+
+function rawSymlinkWithBody (size) {
+  const body = Buffer.alloc(size, 0x41)
+  return Buffer.concat([
+    rawHeader('l', 50, size, 'target'),
+    body,
+    Buffer.alloc((512 - (size % 512)) % 512),
+    rawHeader('after.txt', 48, 6),
+    Buffer.from('HELLO\n'),
+    Buffer.alloc(506),
+    Buffer.alloc(1024)
+  ])
+}
