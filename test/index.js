@@ -215,6 +215,35 @@ test('specific entries', function (t) {
     })
 })
 
+test('pack skips files deleted while buffering', function (t) {
+  t.plan(1)
+
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tar-fs-'))
+  const names = ['a.txt', 'b.tmp', 'c.txt']
+  const files = []
+
+  for (const name of names) fs.writeFileSync(path.join(cwd, name), name)
+
+  const extract = tarStream.extract()
+  extract.on('entry', function (header, stream, next) {
+    if (header.type === 'file') files.push(header.name)
+    stream.on('end', next)
+    stream.resume()
+  })
+  extract.on('finish', function () {
+    rimraf.sync(cwd)
+    t.alike(files, ['a.txt', 'c.txt'])
+  })
+
+  tar.pack(cwd, {
+    sort: true,
+    map: function (header) {
+      if (header.name === 'a.txt') fs.unlinkSync(path.join(cwd, 'b.tmp'))
+      return header
+    }
+  }).pipe(extract)
+})
+
 test('check type while mapping header on packing', function (t) {
   t.plan(3)
 

@@ -460,7 +460,8 @@ function statAll (fs, stat, cwd, ignore, entries, sort) {
 
     stat.call(fs, nextAbs, function (err, stat) {
       // ignore errors if the files were deleted while buffering
-      if (err) return callback(entries.indexOf(next) === -1 && err.code === 'ENOENT' ? null : err)
+      if (err && err.code === 'ENOENT' && entries.indexOf(next) === -1) return loop(callback)
+      if (err) return callback(err)
 
       if (!stat.isDirectory()) return callback(null, next, stat)
 
